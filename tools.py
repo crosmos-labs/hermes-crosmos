@@ -32,6 +32,9 @@ def remember(
         "space_id": space_id,
         "messages": [{"role": "user", "content": content}],
     }
+    visibility = (args.get("visibility") or "").strip()
+    if visibility in ("private", "org"):
+        payload["visibility"] = visibility
     if session_id:
         payload["session_id"] = session_id
     try:
@@ -87,6 +90,12 @@ def recall(client: httpx.Client, space_id: str, args: dict) -> str:
                 "score": round(c.get("score", 0), 4),
                 "type": c.get("memory_type"),
             }
+            # Owner attribution (shared-org memories): surface who a memory
+            # belongs to when the API reports it. Null for org-level memories.
+            if c.get("owner_name"):
+                entry["owner_name"] = c["owner_name"]
+            if c.get("owner_id"):
+                entry["owner_id"] = c["owner_id"]
             if include_source and c.get("source"):
                 entry["source"] = c["source"]
             results.append(entry)
