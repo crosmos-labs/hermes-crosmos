@@ -23,6 +23,16 @@ CROSMOS_REMEMBER = {
                     "space. If omitted, the configured default space is used."
                 ),
             },
+            "visibility": {
+                "type": "string",
+                "enum": ["private", "org"],
+                "description": (
+                    "Read scope (optional, default 'private'). 'private' is gated by the "
+                    "visibility graph; 'org' is readable by everyone in the organization. "
+                    "Pass 'org' only when the user wants to share the memory org-wide."
+                ),
+                "default": "private",
+            },
         },
         "required": ["content"],
     },
