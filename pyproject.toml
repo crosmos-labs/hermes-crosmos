@@ -1,0 +1,27 @@
+[project]
+name = "hermes-crosmos"
+version = "0.2.0"
+description = "Persistent context for Hermes Agent, powered by Crosmos"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "MIT"
+authors = [{ name = "Crosmos Labs" }]
+dependencies = [
+    "crosmos",
+]
+
+[project.urls]
+Homepage = "https://crosmos.dev"
+Documentation = "https://docs.crosmos.dev"
+Repository = "https://github.com/crosmos-app/hermes-crosmos"
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<10",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -16,6 +16,8 @@ htmlcov/
 .venv/
 venv/
 env/
+dist/
+*.egg-info/
 
 .idea/
 .vscode/
