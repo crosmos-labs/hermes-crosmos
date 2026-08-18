@@ -58,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 _API_TIMEOUT_SECONDS = 30.0
 _API_MAX_RETRIES = 2
-_INGEST_EVERY_TURNS = 2
+_INGEST_EVERY_TURNS = 1
 _MIN_USER_LENGTH = 10
 _MIN_ASSISTANT_LENGTH = 10
 _MEMORY_FENCE_RE = re.compile(r"</?\s*memory-context\s*>", re.IGNORECASE)
@@ -484,7 +484,7 @@ class CrosmosMemoryProvider(MemoryProvider):
         session_id: str = "",
         messages: Optional[list[dict[str, Any]]] = None,
     ) -> None:
-        """Buffer a turn and ingest each pair on Hermes's serialized worker."""
+        """Buffer and ingest each completed turn on Hermes's serialized worker."""
         del messages  # Crosmos batches completed turns without transcript replay.
         if self._client is None or not self._write_enabled:
             return
@@ -505,7 +505,7 @@ class CrosmosMemoryProvider(MemoryProvider):
         self._flush_pending_turns(active_session_id, force=False)
 
     def _flush_pending_turns(self, session_id: str, *, force: bool) -> None:
-        """Ingest a two-turn batch, or all leftovers at a session boundary."""
+        """Ingest one completed turn, or all retryable turns at a boundary."""
         if self._client is None or not self._write_enabled:
             return
         pending = self._pending_turns.get(session_id, [])

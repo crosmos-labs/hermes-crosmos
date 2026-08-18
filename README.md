@@ -40,10 +40,10 @@ Start a new Hermes session after setup.
 
 - **Automatic recall:** calls `client.search.hybrid(...)` before meaningful
   turns. Hermes places the results inside its protected memory-context block.
-- **Automatic ingest:** buffers completed user/assistant exchanges and calls
-  `client.conversations.ingest(...)` after every two turns. A remaining single
-  turn is flushed on session end, session switch, or shutdown. Hermes performs
-  this work on its serialized background memory worker.
+- **Automatic ingest:** calls `client.conversations.ingest(...)` after every
+  completed user/assistant exchange. Failed submissions remain buffered and
+  are retried on the next turn, session end, session switch, or shutdown.
+  Hermes performs this work on its serialized background memory worker.
 - **Automatic space setup:** resolves the configured space by name and creates
   it through `client.spaces.create(...)` when it does not exist.
 - **Profile-aware credentials:** resolves `CROSMOS_API_KEY` through Hermes's

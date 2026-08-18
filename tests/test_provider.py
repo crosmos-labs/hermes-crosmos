@@ -5,6 +5,8 @@ import sys
 import types
 from types import SimpleNamespace
 
+import pytest
+
 from hermes_crosmos.provider import CrosmosMemoryProvider
 
 
@@ -54,9 +56,13 @@ class FakeSearch:
 class FakeConversations:
     def __init__(self):
         self.calls = []
+        self.failures_remaining = 0
 
     def ingest(self, **kwargs):
         self.calls.append(kwargs)
+        if self.failures_remaining:
+            self.failures_remaining -= 1
+            raise RuntimeError("temporary ingest failure")
         return FakeModel(
             status="pending",
             job_id="job-1",
@@ -130,7 +136,7 @@ def test_prefetch_returns_plain_context_and_recall_status(tmp_path, monkeypatch)
     assert client.search.calls[0]["recall_id"]
 
 
-def test_sync_turn_ingests_after_two_turns_and_tracks_active_session(
+def test_sync_turn_ingests_each_completed_turn_and_tracks_active_session(
     tmp_path, monkeypatch
 ):
     provider, client = initialized_provider(
@@ -145,36 +151,34 @@ def test_sync_turn_ingests_after_two_turns_and_tracks_active_session(
         "I will remember that you now use Helix.",
     )
 
-    assert client.conversations.calls == []
-
-    provider.sync_turn(
-        "I also enabled relative line numbers.",
-        "I will remember your line-number preference too.",
-    )
-
     assert len(client.conversations.calls) == 1
     payload = client.conversations.calls[0]
     assert payload["session_id"] == "session-2"
     assert payload["visibility"] == "private"
     assert payload["messages"][0]["role"] == "user"
-    assert len(payload["messages"]) == 4
-    assert payload["meta"]["turn_count"] == "2"
-    assert payload["meta"]["message_count"] == "4"
+    assert len(payload["messages"]) == 2
+    assert payload["meta"]["turn_count"] == "1"
+    assert payload["meta"]["message_count"] == "2"
     assert payload["meta"]["platform"] == "cli"
     assert payload["meta"]["session_id"] == "session-2"
 
 
-def test_session_end_flushes_only_the_unsubmitted_turn(tmp_path, monkeypatch):
+def test_session_end_retries_a_failed_turn(tmp_path, monkeypatch):
     provider, client = initialized_provider(
         tmp_path,
         monkeypatch,
         spaces=[SimpleNamespace(id="space-existing")],
     )
 
-    provider.sync_turn(
-        "The user moved their standup to ten.",
-        "I will remember the updated standup time.",
-    )
+    client.conversations.failures_remaining = 1
+    with pytest.raises(RuntimeError, match="temporary ingest failure"):
+        provider.sync_turn(
+            "The user moved their standup to ten.",
+            "I will remember the updated standup time.",
+        )
+
+    assert len(provider._pending_turns["session-1"]) == 1
+
     provider.on_session_end(
         [
             {"role": "user", "content": "The user moved their standup to ten."},
@@ -185,11 +189,12 @@ def test_session_end_flushes_only_the_unsubmitted_turn(tmp_path, monkeypatch):
         ]
     )
 
-    assert len(client.conversations.calls) == 1
-    payload = client.conversations.calls[0]
+    assert len(client.conversations.calls) == 2
+    payload = client.conversations.calls[1]
     assert len(payload["messages"]) == 2
     assert payload["meta"]["turn_count"] == "1"
     assert payload["session_id"] == "session-1"
+    assert "session-1" not in provider._pending_turns
 
 
 def test_session_end_does_not_reingest_an_already_flushed_batch(
@@ -203,7 +208,7 @@ def test_session_end_does_not_reingest_an_already_flushed_batch(
 
     provider.sync_turn("The first useful user message.", "The first useful reply.")
     provider.sync_turn("The second useful user message.", "The second useful reply.")
-    assert len(client.conversations.calls) == 1
+    assert len(client.conversations.calls) == 2
 
     provider.on_session_end(
         [
@@ -214,7 +219,7 @@ def test_session_end_does_not_reingest_an_already_flushed_batch(
         ]
     )
 
-    assert len(client.conversations.calls) == 1
+    assert len(client.conversations.calls) == 2
 
 
 def test_session_switch_flushes_old_session_without_mixing_new_turns(
@@ -226,12 +231,18 @@ def test_session_switch_flushes_old_session_without_mixing_new_turns(
         spaces=[SimpleNamespace(id="space-existing")],
     )
 
-    provider.sync_turn("An unfinished old-session turn.", "The old-session reply.")
+    client.conversations.failures_remaining = 1
+    with pytest.raises(RuntimeError, match="temporary ingest failure"):
+        provider.sync_turn(
+            "An unfinished old-session turn.",
+            "The old-session reply.",
+        )
     provider.on_session_switch("session-2")
     provider.sync_turn("An unfinished new-session turn.", "The new-session reply.")
     provider.on_session_end([])
 
     assert [call["session_id"] for call in client.conversations.calls] == [
+        "session-1",
         "session-1",
         "session-2",
     ]
@@ -487,17 +498,22 @@ def test_shutdown_closes_sdk_client(tmp_path, monkeypatch):
     assert provider._client is None
 
 
-def test_shutdown_flushes_a_remaining_turn_before_closing(tmp_path, monkeypatch):
+def test_shutdown_retries_a_failed_turn_before_closing(tmp_path, monkeypatch):
     provider, client = initialized_provider(
         tmp_path,
         monkeypatch,
         spaces=[SimpleNamespace(id="space-existing")],
     )
-    provider.sync_turn("A final useful user message.", "A final useful response.")
+    client.conversations.failures_remaining = 1
+    with pytest.raises(RuntimeError, match="temporary ingest failure"):
+        provider.sync_turn(
+            "A final useful user message.",
+            "A final useful response.",
+        )
 
     provider.shutdown()
 
-    assert len(client.conversations.calls) == 1
-    assert client.conversations.calls[0]["session_id"] == "session-1"
-    assert len(client.conversations.calls[0]["messages"]) == 2
+    assert len(client.conversations.calls) == 2
+    assert client.conversations.calls[1]["session_id"] == "session-1"
+    assert len(client.conversations.calls[1]["messages"]) == 2
     assert client.closed is True
