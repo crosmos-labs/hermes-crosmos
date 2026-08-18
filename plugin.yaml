@@ -1,9 +1,12 @@
 name: crosmos
-version: 1.0.0
-description: "Crosmos memory provider — persistent memory for Hermes agents with auto-recall and auto-ingest."
-hooks:
-  - prefetch
-  - sync_turn
-  - on_session_end
+version: 0.2.0
+description: "Persistent context for Hermes Agent — structured long-term memory that evolves across sessions."
+author: Crosmos Labs
+homepage: https://crosmos.dev
+license: MIT
+tags:
+  - memory
+  - persistent-context
+  - knowledge-graph
 pip_dependencies:
-  - httpx
+  - crosmos

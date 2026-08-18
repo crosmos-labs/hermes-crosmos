@@ -1,130 +1,191 @@
-"""Stateless HTTP helpers for Crosmos tool calls."""
+"""Stateless helpers that translate Hermes tool calls to the Crosmos SDK."""
 
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
-import httpx
+if TYPE_CHECKING:
+    from crosmos import Crosmos
 
 
-def _http_error(prefix: str, exc: Exception) -> str:
-    if isinstance(exc, httpx.HTTPStatusError):
-        return json.dumps(
-            {"error": f"HTTP {exc.response.status_code}: {exc.response.text[:200]}"}
-        )
-    return json.dumps({"error": f"{prefix}: {type(exc).__name__}: {exc}"})
+def _json(payload: Any) -> str:
+    return json.dumps(payload, default=str)
+
+
+def _error(prefix: str, exc: Exception) -> str:
+    """Return a stable JSON error without depending on raw HTTP plumbing."""
+    try:
+        from crosmos import APIStatusError
+
+        if isinstance(exc, APIStatusError):
+            request_id = exc.response.headers.get("x-request-id")
+            payload: dict[str, Any] = {
+                "error": prefix,
+                "status_code": exc.status_code,
+                "detail": str(exc),
+            }
+            if request_id:
+                payload["request_id"] = request_id
+            return _json(payload)
+    except ImportError:
+        pass
+    return _json({"error": prefix, "detail": f"{type(exc).__name__}: {exc}"})
 
 
 def remember(
-    client: httpx.Client, space_id: str, args: dict, session_id: str = ""
+    client: "Crosmos",
+    space_id: str,
+    args: dict[str, Any],
+    *,
+    session_id: str = "",
+    visibility: str = "private",
+    metadata: dict[str, Any] | None = None,
 ) -> str:
-    """Ingest a single fact via /conversations as a one-message payload.
-
-    Using /conversations (not /sources) keeps explicit memories on the same
-    extraction pipeline as auto-captured turns and links them to the active
-    session for later lookback.
-    """
-    content = (args.get("content") or "").strip()
+    """Queue an explicit durable fact through the conversation pipeline."""
+    content = str(args.get("content") or "").strip()
     if not content:
-        return json.dumps({"error": "No content provided"})
+        return _json({"error": "Missing required parameter: content"})
+
     payload: dict[str, Any] = {
         "space_id": space_id,
         "messages": [{"role": "user", "content": content}],
+        "visibility": visibility,
+        "meta": metadata or {},
     }
     if session_id:
         payload["session_id"] = session_id
+
     try:
-        resp = client.post("/conversations", json=payload)
-        resp.raise_for_status()
-        data = resp.json()
-        return json.dumps(
+        result = client.conversations.ingest(**payload)
+        return _json(
             {
-                "status": "accepted",
-                "job_id": data.get("job_id"),
-                "message": f"Remembered. Job {data.get('job_id', 'unknown')} is processing.",
+                "status": result.status,
+                "job_id": result.job_id,
+                "source_id": result.source_id,
+                "message": "Memory accepted for processing.",
             }
         )
     except Exception as exc:
-        return _http_error("Ingestion failed", exc)
+        return _error("Failed to store memory", exc)
 
 
 def ingest_turn(
-    client: httpx.Client,
+    client: "Crosmos",
     space_id: str,
     user_content: str,
     assistant_content: str,
+    *,
     session_id: str = "",
-) -> dict:
-    """Used by sync_turn — raises on error so caller can log."""
-    payload: dict[str, Any] = {
-        "space_id": space_id,
-        "messages": [
+    visibility: str = "private",
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Persist one completed turn. Errors propagate to MemoryManager logging."""
+    return ingest_messages(
+        client,
+        space_id,
+        [
             {"role": "user", "content": user_content},
             {"role": "assistant", "content": assistant_content},
         ],
+        session_id=session_id,
+        visibility=visibility,
+        metadata=metadata,
+    )
+
+
+def ingest_messages(
+    client: "Crosmos",
+    space_id: str,
+    messages: list[dict[str, str]],
+    *,
+    session_id: str = "",
+    visibility: str = "private",
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Persist a conversation batch through the generated SDK."""
+    payload: dict[str, Any] = {
+        "space_id": space_id,
+        "messages": messages,
+        "visibility": visibility,
+        "meta": metadata or {},
     }
     if session_id:
         payload["session_id"] = session_id
-    resp = client.post("/conversations", json=payload)
-    resp.raise_for_status()
-    return resp.json()
-
-
-def recall(client: httpx.Client, space_id: str, args: dict) -> str:
-    query = (args.get("query") or "").strip()
-    if not query:
-        return json.dumps({"error": "No query provided"})
-    limit = min(max(int(args.get("limit", 10) or 10), 1), 50)
-    include_source = bool(args.get("include_source", True))
-    try:
-        candidates = search(client, space_id, query, limit, include_source)
-        results: list[dict[str, Any]] = []
-        for c in candidates:
-            entry = {
-                "memory_id": c.get("memory_id"),
-                "content": c.get("content"),
-                "score": round(c.get("score", 0), 4),
-                "type": c.get("memory_type"),
-            }
-            if include_source and c.get("source"):
-                entry["source"] = c["source"]
-            results.append(entry)
-        return json.dumps({"results": results, "total": len(results)})
-    except Exception as exc:
-        return _http_error("Search failed", exc)
-
-
-def forget(client: httpx.Client, args: dict) -> str:
-    memory_id = (args.get("memory_id") or "").strip()
-    if not memory_id:
-        return json.dumps({"error": "No memory_id provided"})
-    try:
-        resp = client.delete(f"/memories/{memory_id}")
-        if resp.status_code == 404:
-            return json.dumps({"error": f"Memory {memory_id} not found"})
-        resp.raise_for_status()
-        return json.dumps({"status": "forgotten", "memory_id": memory_id})
-    except Exception as exc:
-        return _http_error("Forget failed", exc)
+    return client.conversations.ingest(**payload).to_dict()
 
 
 def search(
-    client: httpx.Client,
+    client: "Crosmos",
     space_id: str,
     query: str,
+    *,
     limit: int = 5,
     include_source: bool = True,
 ) -> list[dict[str, Any]]:
-    """Bare /search call. Raises on HTTP error."""
-    resp = client.post(
-        "/search",
-        json={
-            "query": query,
-            "space_id": space_id,
-            "limit": limit,
-            "include_source": include_source,
-        },
+    """Run one logical hybrid recall and return plain dictionaries."""
+    result = client.search.hybrid(
+        query=query,
+        space_id=space_id,
+        limit=max(1, min(int(limit), 50)),
+        include_source=include_source,
+        recall_id=str(uuid4()),
     )
-    resp.raise_for_status()
-    return resp.json().get("candidates", []) or []
+    return [candidate.to_dict() for candidate in result.candidates]
+
+
+def recall(client: "Crosmos", space_id: str, args: dict[str, Any]) -> str:
+    query = str(args.get("query") or "").strip()
+    if not query:
+        return _json({"error": "Missing required parameter: query"})
+
+    try:
+        limit = max(1, min(int(args.get("limit", 10) or 10), 50))
+    except (TypeError, ValueError):
+        return _json({"error": "limit must be an integer between 1 and 50"})
+    include_source = bool(args.get("include_source", True))
+
+    try:
+        candidates = search(
+            client,
+            space_id,
+            query,
+            limit=limit,
+            include_source=include_source,
+        )
+        results: list[dict[str, Any]] = []
+        for candidate in candidates:
+            entry: dict[str, Any] = {
+                "memory_id": candidate.get("memory_id"),
+                "content": candidate.get("content"),
+                "score": round(float(candidate.get("score") or 0), 4),
+                "memory_type": candidate.get("memory_type"),
+                "event_time": candidate.get("event_time"),
+                "owner_name": candidate.get("owner_name"),
+            }
+            if include_source and candidate.get("source"):
+                entry["source"] = candidate["source"]
+            results.append(entry)
+        return _json({"query": query, "results": results, "count": len(results)})
+    except Exception as exc:
+        return _error("Memory search failed", exc)
+
+
+def forget(client: "Crosmos", space_id: str, args: dict[str, Any]) -> str:
+    memory_id = str(args.get("memory_id") or "").strip()
+    if not memory_id:
+        return _json({"error": "Missing required parameter: memory_id"})
+
+    try:
+        client.memories.delete(memory_id, space_id=space_id)
+        return _json({"status": "forgotten", "memory_id": memory_id})
+    except Exception as exc:
+        try:
+            from crosmos import NotFoundError
+
+            if isinstance(exc, NotFoundError):
+                return _json({"error": f"Memory {memory_id} was not found"})
+        except ImportError:
+            pass
+        return _error("Failed to forget memory", exc)
