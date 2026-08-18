@@ -1,52 +1,98 @@
-# Crosmos — Memory for Hermes
+# Crosmos for Hermes
 
-Persistent memory layer for Hermes Agent, powered by Crosmos.
+**Persistent context for Hermes Agent.**
 
+Crosmos gives Hermes structured long-term memory that evolves across sessions.
+It turns conversations into a living context graph and recalls the right
+context automatically, so every interaction builds on the last instead of
+starting from zero.
 
-## Prerequisites
+This standalone [Hermes Agent](https://github.com/NousResearch/hermes-agent)
+memory provider is powered entirely by the typed Crosmos Python SDK.
 
-- Hermes Agent installed and working (`hermes version` should print version info)
-- An internet connection (the plugin talks to the Crosmos REST API)
+## Requirements
+
+- Hermes Agent 0.18.2 or newer
+- Python 3.11–3.13
 - A Crosmos API key from [console.crosmos.dev](https://console.crosmos.dev)
 
 ## Install
 
-Review the script first if you prefer, then run:
-
 ```bash
-curl -fsSL https://raw.githubusercontent.com/crosmos-labs/hermes-crosmos/main/install.sh | bash
+hermes plugins install crosmos-app/hermes-crosmos
+hermes memory setup crosmos
 ```
 
-This single command:
+The setup wizard stores `CROSMOS_API_KEY` in the active Hermes profile's
+`.env`, writes non-secret settings to `crosmos.json`, and activates
+`memory.provider: crosmos`. It prompts for the API URL, default space, and
+whether newly ingested memories should be private or organization-visible.
 
-- Installs the plugin via `hermes plugins install`
-- Prompts for an API key if `CROSMOS_API_KEY` is not set
-- Creates a default memory space
-- Verifies connectivity to the Crosmos API
-- Saves credentials to `HERMES_HOME/.env` and config to `crosmos.json`
-
-Start a new Hermes session — Crosmos is active immediately.
-
-## Manual Install
+You can also run the installer:
 
 ```bash
-# 1. Install the plugin
-hermes plugins install crosmos-labs/hermes-crosmos
-
-# 2. Set credentials
-export CROSMOS_API_KEY=csk_your_key_here
-
-# 3. Restart Hermes
-hermes
+curl -fsSL https://raw.githubusercontent.com/crosmos-app/hermes-crosmos/main/install.sh | bash
 ```
 
-## Upgrade
+Start a new Hermes session after setup.
+
+## Behavior
+
+- **Automatic recall:** calls `client.search.hybrid(...)` before meaningful
+  turns. Hermes places the results inside its protected memory-context block.
+- **Automatic ingest:** buffers completed user/assistant exchanges and calls
+  `client.conversations.ingest(...)` after every two turns. A remaining single
+  turn is flushed on session end, session switch, or shutdown. Hermes performs
+  this work on its serialized background memory worker.
+- **Automatic space setup:** resolves the configured space by name and creates
+  it through `client.spaces.create(...)` when it does not exist.
+- **Profile-aware credentials:** resolves `CROSMOS_API_KEY` through Hermes's
+  secret scope so multiplexed profiles cannot borrow another profile's key.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `crosmos_recall` | Search persistent memories with hybrid retrieval |
+| `crosmos_remember` | Queue an explicit durable fact for ingestion |
+| `crosmos_forget` | Forget a memory by ID |
+
+The tools are available when the Hermes `memory` toolset is enabled.
+
+## Configuration
+
+Credentials live in the active profile's `.env`:
+
+```dotenv
+CROSMOS_API_KEY=csk_your_key_here
+```
+
+Behavioral settings live in `$HERMES_HOME/crosmos.json`:
+
+```json
+{
+  "api_url": "https://api.crosmos.dev",
+  "space_name": "hermes-agent",
+  "visibility": "private"
+}
+```
+
+| Setting | Default | Description |
+|---|---|---|
+| `api_url` | `https://api.crosmos.dev` | Crosmos API root |
+| `space_name` | `hermes-agent` | Space used for automatic recall and ingest |
+| `visibility` | `private` | `private` or `org` for newly ingested memories |
+
+Run setup again to change these values:
 
 ```bash
-hermes plugins update crosmos
+hermes memory setup crosmos
 ```
 
-Start a new session to pick up changes. Your `.env` and `crosmos.json` are not touched.
+Entering a new API key replaces the profile's current key; leaving the key
+blank keeps it. Changing `space_name` switches automatic recall and ingestion
+for the next Hermes session. Existing memories remain in the previous Crosmos
+space and can be selected again later by rerunning setup.
 
 ## Verify
 
@@ -54,60 +100,33 @@ Start a new session to pick up changes. Your `.env` and `crosmos.json` are not t
 hermes memory status
 ```
 
-You should see `crosmos` listed as the active memory provider.
+Then start Hermes and ask something that depends on earlier context. Successful
+automatic recall is displayed as:
 
-## How It Works
+```text
+🌌 Crosmos — recalled 3 memories
+```
 
-- **Auto-recall** — relevant context is recalled and made available to the model
-- **Auto-ingest** — conversations are ingested into Crosmos for future recall
-- **Manual tools** — `crosmos_remember`, `crosmos_recall`, `crosmos_forget` available for explicit control
+## Development
 
-No "remember this" or "search for X" needed. It just works.
+This project uses uv for environments, dependency resolution, testing, and
+lockfile maintenance:
 
-## Tools
+```bash
+uv sync
+uv run pytest
+```
 
-| Tool | Description |
-|------|-------------|
-| `crosmos_remember` | Store a fact or note into the active memory space |
-| `crosmos_recall` | Search memories by natural language query |
-| `crosmos_forget` | Soft-delete a memory by ID |
-
-## Configuration
-
-All files live under `${HERMES_HOME:-$HOME/.hermes}/`.
-
-**`.env`** — credentials and overrides (env vars take precedence over `crosmos.json`):
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `CROSMOS_API_KEY` | — | API key (required) |
-| `CROSMOS_BASE_URL` | `https://api.crosmos.dev/api/v1` | API endpoint |
-| `CROSMOS_SPACE_NAME` | `hermes-agent` | Default memory space name (auto-created by install) |
-
-**`crosmos.json`** — provider config:
-
-| Key | Default | Description |
-|-----|---------|-------------|
-| `base_url` | `https://api.crosmos.dev/api/v1` | API endpoint |
-| `space_name` | `hermes-agent` | Default memory space name |
+Hermes installs this repository directly as a directory plugin and installs
+the declared `crosmos` dependency from `plugin.yaml`. No direct HTTP client or
+handwritten Crosmos endpoint calls are used by the provider.
 
 ## Uninstall
 
 ```bash
-hermes plugins remove crosmos
-
-# Switch to another provider or disable memory
 hermes config set memory.provider ""
+hermes plugins remove crosmos
 ```
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---------|-----|
-| Plugin not showing in `/plugins` | Run `hermes plugins install crosmos-app/hermes-crosmos` |
-| "Crosmos is not configured" | Check `CROSMOS_API_KEY` is set in `HERMES_HOME/.env` |
-| Memories not recalled | Check `CROSMOS_SPACE_NAME` is set and the space exists; verify with `crosmos_recall` tool |
-| Connection errors | Verify `CROSMOS_BASE_URL` and check `HERMES_HOME/logs/agent.log` |
 
 ## License
 
