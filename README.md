@@ -19,7 +19,7 @@ memory provider is powered entirely by the typed Crosmos Python SDK.
 ## Install
 
 ```bash
-hermes plugins install crosmos-app/hermes-crosmos
+hermes plugins install crosmos-labs/hermes-crosmos
 hermes memory setup crosmos
 ```
 
@@ -31,7 +31,7 @@ whether newly ingested memories should be private or organization-visible.
 You can also run the installer:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/crosmos-app/hermes-crosmos/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/crosmos-labs/hermes-crosmos/main/install.sh | bash
 ```
 
 Start a new Hermes session after setup.

@@ -13,7 +13,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://crosmos.dev"
 Documentation = "https://docs.crosmos.dev"
-Repository = "https://github.com/crosmos-app/hermes-crosmos"
+Repository = "https://github.com/crosmos-labs/hermes-crosmos"
 
 [dependency-groups]
 dev = [

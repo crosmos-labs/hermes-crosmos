@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PLUGIN_REPOSITORY="crosmos-app/hermes-crosmos"
+PLUGIN_REPOSITORY="crosmos-labs/hermes-crosmos"
 
 if ! command -v hermes >/dev/null 2>&1; then
   printf 'ERROR: Hermes Agent is required. Install Hermes first.\n' >&2
