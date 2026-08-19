@@ -23,5 +23,13 @@ dev = [
 [tool.uv]
 package = false
 
+[tool.basedpyright]
+typeCheckingMode = "standard"
+pythonVersion = "3.11"
+stubPath = "typings"
+venvPath = "."
+venv = ".venv"
+reportMissingModuleSource = false
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

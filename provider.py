@@ -1,5 +1,3 @@
-"""Hermes ``MemoryProvider`` implementation backed by the Crosmos SDK."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -10,22 +8,26 @@ import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
-from agent.memory_provider import MemoryProvider
-from agent.secret_scope import get_secret
+from agent.secret_scope import get_secret, load_env_file
+from hermes_constants import get_hermes_home
 
-try:
-    from agent.memory_provider import RecallStatus
-except ImportError:
-    # Hermes <0.20.2 has the same provider lifecycle but no deterministic
-    # recall-status UI type. Keep the provider loadable there; older managers
-    # simply never call recall_status().
-    @dataclass(frozen=True)
-    class RecallStatus:  # type: ignore[no-redef]
-        provider_label: str
-        count: int
-        glyph: str = "🧠"
+if TYPE_CHECKING:
+    from agent.memory_provider import MemoryProvider, RecallStatus
+    from crosmos import Crosmos
+else:
+    from agent.memory_provider import MemoryProvider
+
+    try:
+        from agent.memory_provider import RecallStatus
+    except ImportError:
+        # Older Hermes versions do not expose RecallStatus.
+        @dataclass(frozen=True)
+        class RecallStatus:
+            provider_label: str
+            count: int
+            glyph: str = "🧠"
 
 from .config import (
     DEFAULT_BASE_URL,
@@ -39,9 +41,6 @@ from .config import (
 from .schemas import ALL_SCHEMAS
 from .tools import forget, ingest_messages, recall, remember, search
 
-if TYPE_CHECKING:
-    from crosmos import Crosmos
-
 logger = logging.getLogger(__name__)
 
 _API_TIMEOUT_SECONDS = 30.0
@@ -53,7 +52,6 @@ _MEMORY_FENCE_RE = re.compile(r"</?\s*memory-context\s*>", re.IGNORECASE)
 
 
 def _clean_content(value: Any) -> str:
-    """Remove provider fence tokens before persisting or reinjecting text."""
     return _MEMORY_FENCE_RE.sub("", str(value or "")).strip()
 
 
@@ -89,17 +87,18 @@ class CrosmosMemoryProvider(MemoryProvider):
     """Persistent Hermes memory using Crosmos hybrid recall and ingestion."""
 
     def __init__(self) -> None:
-        self._client: Optional["Crosmos"] = None
-        self._config = CrosmosConfig()
-        self._api_key = ""
-        self._space_id = ""
+        super().__init__()
+        self._client: Crosmos | None = None
+        self._config: CrosmosConfig = CrosmosConfig()
+        self._api_key: str = ""
+        self._space_id: str = ""
         self._space_id_cache: dict[str, str] = {}
-        self._session_id = ""
-        self._hermes_home = ""
-        self._platform = "cli"
-        self._agent_identity = "default"
-        self._write_enabled = True
-        self._last_recall_count = 0
+        self._session_id: str = ""
+        self._hermes_home: str = ""
+        self._platform: str = "cli"
+        self._agent_identity: str = "default"
+        self._write_enabled: bool = True
+        self._last_recall_count: int = 0
         self._pending_turns: dict[str, list[tuple[str, str]]] = {}
 
     @property
@@ -163,17 +162,12 @@ class CrosmosMemoryProvider(MemoryProvider):
         print("\n  Configuring Crosmos memory:\n")
         print("  Get your API key at https://console.crosmos.dev\n")
 
-        # Setup can run before Hermes has loaded the profile's .env into a
-        # secret scope. Read it without mutating os.environ so reconfiguration
-        # still offers the expected "blank to keep" behavior.
         try:
             existing_key = get_secret("CROSMOS_API_KEY", "") or ""
         except Exception:
             existing_key = ""
         if not existing_key:
             try:
-                from agent.secret_scope import load_env_file
-
                 existing_key = load_env_file(home / ".env").get(
                     "CROSMOS_API_KEY", ""
                 )
@@ -280,8 +274,6 @@ class CrosmosMemoryProvider(MemoryProvider):
     def get_status_config(self, _config: Any = None) -> dict[str, str]:
         if not self._hermes_home:
             try:
-                from hermes_constants import get_hermes_home
-
                 hermes_home = str(get_hermes_home())
             except Exception:
                 return {}
@@ -290,8 +282,6 @@ class CrosmosMemoryProvider(MemoryProvider):
         return load_config(hermes_home).to_dict()
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
-        from hermes_constants import get_hermes_home
-
         self._hermes_home = kwargs.get("hermes_home") or str(get_hermes_home())
         self._session_id = session_id
         self._platform = str(kwargs.get("platform") or "cli")
@@ -336,13 +326,13 @@ class CrosmosMemoryProvider(MemoryProvider):
             max_retries=_API_MAX_RETRIES,
         )
 
-    def _space_metadata(self) -> dict[str, str]:
+    def _space_metadata(self) -> dict[str, object | None]:
         return {
             "integration": "hermes-agent",
             "agent_identity": self._agent_identity,
         }
 
-    def _write_metadata(self, session_id: str = "") -> dict[str, str]:
+    def _write_metadata(self, session_id: str = "") -> dict[str, object | None]:
         metadata = self._space_metadata()
         metadata["platform"] = self._platform
         active_session_id = session_id or self._session_id
@@ -455,7 +445,7 @@ class CrosmosMemoryProvider(MemoryProvider):
             return ""
         return "## Crosmos Memory\n" + "\n".join(lines)
 
-    def recall_status(self) -> Optional[RecallStatus]:
+    def recall_status(self) -> RecallStatus | None:
         if self._last_recall_count <= 0:
             return None
         return RecallStatus(
@@ -470,7 +460,7 @@ class CrosmosMemoryProvider(MemoryProvider):
         assistant_content: str,
         *,
         session_id: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
+        messages: list[dict[str, Any]] | None = None,
     ) -> None:
         """Buffer and ingest each completed turn on Hermes's serialized worker."""
         del messages  # Crosmos batches completed turns without transcript replay.
@@ -558,8 +548,6 @@ class CrosmosMemoryProvider(MemoryProvider):
         try:
             self._flush_pending_turns(old_session_id, force=True)
         except Exception:
-            # Keep the old session's buffer isolated in the per-session map;
-            # shutdown gets one final retry without mixing it into the new ID.
             logger.warning("Crosmos session-switch flush failed", exc_info=True)
         self._session_id = new_session_id
 

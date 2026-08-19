@@ -36,6 +36,7 @@ memory_module.RecallStatus = RecallStatus
 
 secret_module = types.ModuleType("agent.secret_scope")
 secret_module.get_secret = lambda name, default=None: os.environ.get(name, default)
+secret_module.load_env_file = lambda _path: {}
 
 constants_module = types.ModuleType("hermes_constants")
 constants_module.get_hermes_home = lambda: PROJECT_ROOT / ".test-hermes-home"

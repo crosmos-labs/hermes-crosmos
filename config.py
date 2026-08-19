@@ -1,5 +1,3 @@
-"""Configuration for the flat Hermes Crosmos memory plugin."""
-
 from __future__ import annotations
 
 import json
@@ -27,7 +25,6 @@ class CrosmosConfig:
 
 
 def normalize_api_url(value: Any) -> str:
-    """Return the host/root URL expected by the generated SDK."""
     normalized = str(value or DEFAULT_BASE_URL).strip().rstrip("/")
     if normalized.endswith("/api/v1"):
         normalized = normalized[: -len("/api/v1")]
@@ -60,8 +57,6 @@ def load_config(hermes_home: str | Path) -> CrosmosConfig:
         visibility = DEFAULT_VISIBILITY
 
     return CrosmosConfig(
-        # ``base_url`` was used by pre-0.2 versions of this plugin. Continue
-        # reading it so upgrades do not silently switch an existing endpoint.
         api_url=normalize_api_url(raw.get("api_url") or raw.get("base_url")),
         space_name=str(raw.get("space_name") or DEFAULT_SPACE_NAME).strip()
         or DEFAULT_SPACE_NAME,
