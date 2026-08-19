@@ -16,6 +16,10 @@ htmlcov/
 .venv/
 venv/
 env/
+.env
+.env.*
+!.env.example
+crosmos.json
 dist/
 *.egg-info/
 

@@ -53,6 +53,23 @@ def test_repository_root_supports_hermes_directory_install():
 def test_repository_has_flat_provider_layout():
     project_root = Path(__file__).resolve().parents[1]
 
-    for filename in ("provider.py", "config.py", "tools.py", "schemas.py"):
+    for filename in (
+        "provider.py",
+        "config.py",
+        "tools.py",
+        "schemas.py",
+        "security.py",
+    ):
         assert (project_root / filename).is_file()
     assert not (project_root / "hermes_crosmos").exists()
+
+
+def test_repository_ignores_profile_secrets_and_local_config():
+    project_root = Path(__file__).resolve().parents[1]
+    ignore_rules = (
+        (project_root / ".gitignore").read_text(encoding="utf-8").splitlines()
+    )
+
+    assert ".env" in ignore_rules
+    assert ".env.*" in ignore_rules
+    assert "crosmos.json" in ignore_rules

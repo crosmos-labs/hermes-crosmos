@@ -421,9 +421,11 @@ def test_post_setup_reconfiguration_keeps_existing_api_key(tmp_path, monkeypatch
     )
     saved_hermes_configs = []
     env_writes = []
+    prompt_labels = []
 
     def prompt(label, default=None, secret=False):
         del secret
+        prompt_labels.append(label)
         if label.startswith("Crosmos API key"):
             return ""
         if label == "Default Crosmos space":
@@ -454,6 +456,8 @@ def test_post_setup_reconfiguration_keeps_existing_api_key(tmp_path, monkeypatch
         "space_name": "new-space",
         "visibility": "private",
     }
+    assert prompt_labels[0] == "Crosmos API key (configured, blank to keep)"
+    assert "existing" not in prompt_labels[0]
     assert saved_hermes_configs == [{"memory": {"provider": "crosmos"}}]
 
 

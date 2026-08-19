@@ -39,6 +39,7 @@ from .config import (
     normalize_api_url,
 )
 from .schemas import ALL_SCHEMAS
+from .security import redact_secrets
 from .tools import forget, ingest_messages, recall, remember, search
 
 logger = logging.getLogger(__name__)
@@ -175,9 +176,8 @@ class CrosmosMemoryProvider(MemoryProvider):
                 existing_key = ""
 
         if existing_key:
-            masked = f"...{existing_key[-4:]}" if len(existing_key) > 4 else "set"
             entered_key = _prompt(
-                f"Crosmos API key (current: {masked}, blank to keep)",
+                "Crosmos API key (configured, blank to keep)",
                 secret=True,
             ).strip()
         else:
@@ -312,8 +312,11 @@ class CrosmosMemoryProvider(MemoryProvider):
                 self._space_id = space_id
             elif error:
                 logger.warning("Crosmos default space is not ready: %s", error)
-        except Exception:
-            logger.warning("Crosmos client initialization failed", exc_info=True)
+        except Exception as exc:
+            logger.warning(
+                "Crosmos client initialization failed: %s",
+                redact_secrets(exc),
+            )
             self._client = None
 
     def _create_client(self) -> "Crosmos":
@@ -344,8 +347,8 @@ class CrosmosMemoryProvider(MemoryProvider):
     def _exception_text(exc: Exception) -> str:
         status_code = getattr(exc, "status_code", None)
         if status_code:
-            return f"HTTP {status_code}: {exc}"
-        return f"{type(exc).__name__}: {exc}"
+            return redact_secrets(f"HTTP {status_code}: {exc}")
+        return redact_secrets(f"{type(exc).__name__}: {exc}")
 
     def _resolve_space_id(
         self,
@@ -426,7 +429,7 @@ class CrosmosMemoryProvider(MemoryProvider):
                 include_source=True,
             )
         except Exception as exc:
-            logger.debug("Crosmos prefetch failed: %s", exc)
+            logger.debug("Crosmos prefetch failed: %s", redact_secrets(exc))
             return ""
 
         lines = []
@@ -513,14 +516,17 @@ class CrosmosMemoryProvider(MemoryProvider):
                 "message_count": str(len(messages)),
             }
         )
-        ingest_messages(
-            self._client,
-            space_id,
-            messages,
-            session_id=session_id,
-            visibility=self._config.visibility,
-            metadata=metadata,
-        )
+        try:
+            ingest_messages(
+                self._client,
+                space_id,
+                messages,
+                session_id=session_id,
+                visibility=self._config.visibility,
+                metadata=metadata,
+            )
+        except Exception as exc:
+            raise RuntimeError(redact_secrets(exc)) from None
 
         del pending[:batch_size]
         if not pending:

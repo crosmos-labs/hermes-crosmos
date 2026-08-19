@@ -6,6 +6,8 @@ import json
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from .security import redact_secrets
+
 if TYPE_CHECKING:
     from crosmos import Crosmos
 
@@ -24,14 +26,19 @@ def _error(prefix: str, exc: Exception) -> str:
             payload: dict[str, Any] = {
                 "error": prefix,
                 "status_code": exc.status_code,
-                "detail": str(exc),
+                "detail": redact_secrets(exc),
             }
             if request_id:
                 payload["request_id"] = request_id
             return _json(payload)
     except ImportError:
         pass
-    return _json({"error": prefix, "detail": f"{type(exc).__name__}: {exc}"})
+    return _json(
+        {
+            "error": prefix,
+            "detail": redact_secrets(f"{type(exc).__name__}: {exc}"),
+        }
+    )
 
 
 def remember(
