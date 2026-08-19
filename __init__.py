@@ -1,15 +1,12 @@
-"""Crosmos persistent-context provider for Hermes Agent."""
-
 from __future__ import annotations
 
-try:
-    from .provider import CrosmosMemoryProvider
-except ImportError:  # Direct import by test runners from a hyphenated repo.
-    from provider import CrosmosMemoryProvider
+from typing import Any
 
-__all__ = ["CrosmosMemoryProvider", "register"]
+__all__ = ["register"]
 
 
-def register(ctx) -> None:
+def register(ctx: Any) -> None:
     """Register Crosmos with Hermes's exclusive memory-provider loader."""
+    from .provider import CrosmosMemoryProvider
+
     ctx.register_memory_provider(CrosmosMemoryProvider())

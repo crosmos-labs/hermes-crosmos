@@ -5,7 +5,7 @@ import sys
 import types
 from pathlib import Path
 
-from hermes_crosmos import CrosmosMemoryProvider
+from hermes_crosmos.provider import CrosmosMemoryProvider
 
 
 class SimpleCollector:
@@ -35,8 +35,11 @@ def test_repository_root_supports_hermes_directory_install():
         sys.modules[module_name] = module
         spec.loader.exec_module(module)
 
+        assert f"{module_name}.provider" not in sys.modules
+
         collector = SimpleCollector()
         module.register(collector)
+        assert f"{module_name}.provider" in sys.modules
         from agent.memory_provider import MemoryProvider
 
         assert isinstance(collector.provider, MemoryProvider)

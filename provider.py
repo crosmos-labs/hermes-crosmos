@@ -27,29 +27,17 @@ except ImportError:
         count: int
         glyph: str = "🧠"
 
-try:
-    from . import schemas, tools
-    from .config import (
-        DEFAULT_BASE_URL,
-        DEFAULT_SPACE_NAME,
-        DEFAULT_VISIBILITY,
-        VALID_VISIBILITIES,
-        CrosmosConfig,
-        load_config,
-        normalize_api_url,
-    )
-except ImportError:  # Direct import by test runners from a hyphenated repo.
-    import schemas
-    import tools
-    from config import (
-        DEFAULT_BASE_URL,
-        DEFAULT_SPACE_NAME,
-        DEFAULT_VISIBILITY,
-        VALID_VISIBILITIES,
-        CrosmosConfig,
-        load_config,
-        normalize_api_url,
-    )
+from .config import (
+    DEFAULT_BASE_URL,
+    DEFAULT_SPACE_NAME,
+    DEFAULT_VISIBILITY,
+    VALID_VISIBILITIES,
+    CrosmosConfig,
+    load_config,
+    normalize_api_url,
+)
+from .schemas import ALL_SCHEMAS
+from .tools import forget, ingest_messages, recall, remember, search
 
 if TYPE_CHECKING:
     from crosmos import Crosmos
@@ -440,7 +428,7 @@ class CrosmosMemoryProvider(MemoryProvider):
             return ""
 
         try:
-            candidates = tools.search(
+            candidates = search(
                 self._client,
                 space_id,
                 query,
@@ -535,7 +523,7 @@ class CrosmosMemoryProvider(MemoryProvider):
                 "message_count": str(len(messages)),
             }
         )
-        tools.ingest_messages(
+        ingest_messages(
             self._client,
             space_id,
             messages,
@@ -576,7 +564,7 @@ class CrosmosMemoryProvider(MemoryProvider):
         self._session_id = new_session_id
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
-        return list(schemas.ALL_SCHEMAS)
+        return list(ALL_SCHEMAS)
 
     def handle_tool_call(
         self,
@@ -593,7 +581,7 @@ class CrosmosMemoryProvider(MemoryProvider):
             return json.dumps({"error": error})
 
         if tool_name == "crosmos_remember":
-            return tools.remember(
+            return remember(
                 self._client,
                 space_id,
                 args,
@@ -602,9 +590,9 @@ class CrosmosMemoryProvider(MemoryProvider):
                 metadata=self._write_metadata(),
             )
         if tool_name == "crosmos_recall":
-            return tools.recall(self._client, space_id, args)
+            return recall(self._client, space_id, args)
         if tool_name == "crosmos_forget":
-            return tools.forget(self._client, space_id, args)
+            return forget(self._client, space_id, args)
         return json.dumps({"error": f"Unknown Crosmos memory tool: {tool_name}"})
 
     def shutdown(self) -> None:
